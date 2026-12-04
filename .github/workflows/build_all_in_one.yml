@@ -72,8 +72,7 @@ implementation 'androidx.core:core-ktx:1.12.0'
 EOF
 cat << 'EOF' > app/src/main/AndroidManifest.xml
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-package="com.gameguard.pro">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 <uses-permission android:name="android.permission.INTERNET" />
 <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
@@ -155,7 +154,6 @@ val rootLayout = LinearLayout(this).apply {
 orientation = LinearLayout.VERTICAL
 setPadding(44, 48, 44, 60)
 }
-// En-tête
 val headerRow = LinearLayout(this).apply {
 orientation = LinearLayout.HORIZONTAL
 gravity = Gravity.CENTER_VERTICAL
@@ -192,7 +190,6 @@ background = createGradientCard("#141419", "#141419", "#27272A", 50f, 3)
 headerRow.addView(titleCol)
 headerRow.addView(statusBadge)
 rootLayout.addView(headerRow)
-// Radar HUD
 val hudContainer = FrameLayout(this).apply {
 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 420).apply { bottomMargin = 28 }
 background = createGradientCard("#121218", "#0A0A0E", "#27272A", 36f, 3)
@@ -232,7 +229,6 @@ radarTextCol.addView(radarCenterSub)
 hudContainer.addView(radarRing)
 hudContainer.addView(radarTextCol)
 rootLayout.addView(hudContainer)
-// Moniteur RAM
 val ramCard = LinearLayout(this).apply {
 orientation = LinearLayout.VERTICAL
 setPadding(36, 28, 36, 28)
@@ -270,7 +266,6 @@ progressBg.addView(ramProgressBar)
 ramCard.addView(ramHeader)
 ramCard.addView(progressBg)
 rootLayout.addView(ramCard)
-// Sélecteur de jeu
 val gameCard = LinearLayout(this).apply {
 orientation = LinearLayout.VERTICAL
 setPadding(36, 32, 36, 32)
@@ -293,7 +288,6 @@ gameCard.addView(gameLabel)
 gameCard.addView(appSpinner)
 rootLayout.addView(gameCard)
 loadInstalledGamesWithIcons()
-// Statut WhatsApp
 val rulesCard = LinearLayout(this).apply {
 orientation = LinearLayout.VERTICAL
 setPadding(36, 32, 36, 32)
@@ -338,7 +332,6 @@ waRow.addView(waTextCol)
 waRow.addView(whatsappStatusBadge)
 rulesCard.addView(waRow)
 rootLayout.addView(rulesCard)
-// Bouton principal
 actionButton = Button(this).apply {
 text = "⚡ ACTIVER ISOLATION & JOUER"
 textSize = 15f
@@ -561,13 +554,15 @@ uses: actions/setup-java@v4
 with:
 java-version: '17'
 distribution: 'temurin'
-- name: 5. Installer Gradle
+- name: 5. Configurer le SDK Android
+uses: android-actions/setup-android@v3
+- name: 6. Installer Gradle
 uses: gradle/actions/setup-gradle@v3
 with:
 gradle-version: '8.5'
-- name: 6. Compiler l'APK Android
+- name: 7. Compiler l'APK Android
 run: gradle assembleDebug
-- name: 7. Publier l'APK téléchargeable
+- name: 8. Publier l'APK téléchargeable
 uses: actions/upload-artifact@v4
 with:
 name: GameGuard-Pro-APK
