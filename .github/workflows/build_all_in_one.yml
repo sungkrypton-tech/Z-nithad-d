@@ -1,0 +1,574 @@
+name: Auto-Création et Compilation APK
+on:
+push:
+branches: [ main ]
+workflow_dispatch:
+jobs:
+build_apk:
+runs-on: ubuntu-latest
+steps:
+- name: 1. Nettoyage complet et création des dossiers
+run: |
+rm -rf *
+mkdir -p app/src/main/java/com/gameguard/pro
+- name: 2. Génération des fichiers Gradle et Manifest
+run: |
+cat << 'EOF' > settings.gradle
+pluginManagement {
+repositories {
+google()
+mavenCentral()
+gradlePluginPortal()
+}
+}
+dependencyResolutionManagement {
+repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+repositories {
+google()
+mavenCentral()
+}
+}
+rootProject.name = "GameGuardPro"
+include ':app'
+EOF
+cat << 'EOF' > gradle.properties
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+EOF
+cat << 'EOF' > build.gradle
+plugins {
+id 'com.android.application' version '8.2.2' apply false
+id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+}
+EOF
+cat << 'EOF' > app/build.gradle
+plugins {
+id 'com.android.application'
+id 'org.jetbrains.kotlin.android'
+}
+android {
+namespace 'com.gameguard.pro'
+compileSdk 34
+defaultConfig {
+applicationId "com.gameguard.pro"
+minSdk 24
+targetSdk 34
+versionCode 1
+versionName "1.0"
+}
+compileOptions {
+sourceCompatibility JavaVersion.VERSION_17
+targetCompatibility JavaVersion.VERSION_17
+}
+kotlinOptions {
+jvmTarget = '17'
+}
+}
+dependencies {
+implementation 'androidx.appcompat:appcompat:1.6.1'
+implementation 'androidx.core:core-ktx:1.12.0'
+}
+EOF
+cat << 'EOF' > app/src/main/AndroidManifest.xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+package="com.gameguard.pro">
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+<application
+android:allowBackup="true"
+android:label="GameGuard Pro"
+android:theme="@style/Theme.AppCompat.NoActionBar">
+<activity
+android:name=".MainActivity"
+android:exported="true"
+android:screenOrientation="portrait">
+<intent-filter>
+<action android:name="android.intent.action.MAIN" />
+<category android:name="android.intent.category.LAUNCHER" />
+</intent-filter>
+</activity>
+<service
+android:name=".GameFirewallVpnService"
+android:permission="android.permission.BIND_VPN_SERVICE"
+android:exported="true">
+<intent-filter>
+<action android:name="android.net.VpnService" />
+</intent-filter>
+</service>
+</application>
+</manifest>
+EOF
+- name: 3. Génération de l'application Kotlin (Esthétique ROG)
+run: |
+cat << 'EOF' > app/src/main/java/com/gameguard/pro/MainActivity.kt
+package com.gameguard.pro
+import android.app.ActivityManager
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.*
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.net.VpnService
+import android.os.*
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.AlphaAnimation
+import android.view.animation.Animation
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
+data class AppItem(val name: String, val packageName: String, val icon: Drawable)
+class MainActivity : AppCompatActivity() {
+companion object {
+var allowedGamePackage: String = "com.netease.newspike"
+var isFocusModeActive: Boolean = false
+private const val VPN_REQUEST_CODE = 1001
+}
+private lateinit var statusBadge: TextView
+private lateinit var radarRing: View
+private lateinit var radarCenterTitle: TextView
+private lateinit var radarCenterSub: TextView
+private lateinit var ramValueText: TextView
+private lateinit var ramProgressBar: View
+private lateinit var whatsappStatusBadge: TextView
+private lateinit var whatsappIconView: ImageView
+private lateinit var actionButton: Button
+private lateinit var appSpinner: Spinner
+private var installedApps: List<AppItem> = emptyList()
+private val handler = Handler(Looper.getMainLooper())
+override fun onCreate(savedInstanceState: Bundle?) {
+super.onCreate(savedInstanceState)
+window.statusBarColor = Color.parseColor("#070709")
+window.navigationBarColor = Color.parseColor("#070709")
+val scrollView = ScrollView(this).apply {
+setBackgroundColor(Color.parseColor("#070709"))
+isFillViewport = true
+isVerticalScrollBarEnabled = false
+}
+val rootLayout = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(44, 48, 44, 60)
+}
+// En-tête
+val headerRow = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+gravity = Gravity.CENTER_VERTICAL
+setPadding(0, 0, 0, 32)
+}
+val titleCol = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+}
+val titleView = TextView(this).apply {
+text = "GAMEGUARD // OS"
+textSize = 22f
+setTextColor(Color.WHITE)
+typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+letterSpacing = 0.1f
+}
+val subtitleView = TextView(this).apply {
+text = "HYPER-ISOLATION & ANTI-PING"
+textSize = 10f
+setTextColor(Color.parseColor("#EF4444"))
+typeface = Typeface.DEFAULT_BOLD
+letterSpacing = 0.15f
+}
+titleCol.addView(titleView)
+titleCol.addView(subtitleView)
+statusBadge = TextView(this).apply {
+text = "● STANDBY"
+textSize = 11f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.parseColor("#A1A1AA"))
+setPadding(28, 12, 28, 12)
+background = createGradientCard("#141419", "#141419", "#27272A", 50f, 3)
+}
+headerRow.addView(titleCol)
+headerRow.addView(statusBadge)
+rootLayout.addView(headerRow)
+// Radar HUD
+val hudContainer = FrameLayout(this).apply {
+layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 420).apply { bottomMargin = 28 }
+background = createGradientCard("#121218", "#0A0A0E", "#27272A", 36f, 3)
+}
+radarRing = View(this).apply {
+layoutParams = FrameLayout.LayoutParams(300, 300).apply { gravity = Gravity.CENTER }
+background = GradientDrawable().apply {
+shape = GradientDrawable.OVAL
+setColor(Color.parseColor("#18EF4444"))
+setStroke(6, Color.parseColor("#EF4444"))
+}
+}
+startPulseAnimation(radarRing)
+val radarTextCol = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+gravity = Gravity.CENTER
+layoutParams = FrameLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER }
+}
+radarCenterTitle = TextView(this).apply {
+text = "PRÊT"
+textSize = 26f
+typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+setTextColor(Color.WHITE)
+gravity = Gravity.CENTER
+letterSpacing = 0.08f
+}
+radarCenterSub = TextView(this).apply {
+text = "AUCUNE RESTRICTION"
+textSize = 10f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.parseColor("#A1A1AA"))
+gravity = Gravity.CENTER
+letterSpacing = 0.12f
+}
+radarTextCol.addView(radarCenterTitle)
+radarTextCol.addView(radarCenterSub)
+hudContainer.addView(radarRing)
+hudContainer.addView(radarTextCol)
+rootLayout.addView(hudContainer)
+// Moniteur RAM
+val ramCard = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(36, 28, 36, 28)
+background = createGradientCard("#121217", "#0E0E12", "#27272A", 28f, 2)
+layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 24 }
+}
+val ramHeader = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+gravity = Gravity.CENTER_VERTICAL
+}
+val ramTitle = TextView(this).apply {
+text = "MÉMOIRE VIVE (RAM) DISPONIBLE"
+textSize = 11f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.parseColor("#A1A1AA"))
+layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+}
+ramValueText = TextView(this).apply {
+text = "Calcul..."
+textSize = 13f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.parseColor("#10B981"))
+}
+ramHeader.addView(ramTitle)
+ramHeader.addView(ramValueText)
+val progressBg = FrameLayout(this).apply {
+layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 14).apply { topMargin = 16 }
+background = createGradientCard("#1F1F26", "#1F1F26", "#1F1F26", 20f, 0)
+}
+ramProgressBar = View(this).apply {
+layoutParams = LinearLayout.LayoutParams(250, LinearLayout.LayoutParams.MATCH_PARENT)
+background = createGradientCard("#10B981", "#059669", "#10B981", 20f, 0)
+}
+progressBg.addView(ramProgressBar)
+ramCard.addView(ramHeader)
+ramCard.addView(progressBg)
+rootLayout.addView(ramCard)
+// Sélecteur de jeu
+val gameCard = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(36, 32, 36, 32)
+background = createGradientCard("#14141A", "#0F0F14", "#3F3F46", 28f, 3)
+layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 24 }
+}
+val gameLabel = TextView(this).apply {
+text = "CIBLE UNIQUE AUTORISÉE (WHITELIST)"
+textSize = 11f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.parseColor("#EF4444"))
+letterSpacing = 0.08f
+setPadding(0, 0, 0, 16)
+}
+appSpinner = Spinner(this).apply {
+background = createGradientCard("#1C1C24", "#18181F", "#3F3F46", 22f, 2)
+setPadding(20, 16, 20, 16)
+}
+gameCard.addView(gameLabel)
+gameCard.addView(appSpinner)
+rootLayout.addView(gameCard)
+loadInstalledGamesWithIcons()
+// Statut WhatsApp
+val rulesCard = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+setPadding(36, 32, 36, 32)
+background = createGradientCard("#121217", "#0E0E12", "#27272A", 28f, 2)
+layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 36 }
+}
+val waRow = LinearLayout(this).apply {
+orientation = LinearLayout.HORIZONTAL
+gravity = Gravity.CENTER_VERTICAL
+}
+whatsappIconView = ImageView(this).apply {
+layoutParams = LinearLayout.LayoutParams(68, 68).apply { rightMargin = 24 }
+setImageDrawable(getAppIconOrDefault("com.whatsapp"))
+}
+val waTextCol = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+}
+val waTitle = TextView(this).apply {
+text = "WhatsApp & Apps Fond"
+textSize = 14f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.WHITE)
+}
+val waSub = TextView(this).apply {
+text = "Blocage paquets réseau entrants"
+textSize = 11f
+setTextColor(Color.parseColor("#71717A"))
+}
+waTextCol.addView(waTitle)
+waTextCol.addView(waSub)
+whatsappStatusBadge = TextView(this).apply {
+text = "LIBRE"
+textSize = 10f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.parseColor("#F59E0B"))
+setPadding(22, 10, 22, 10)
+background = createGradientCard("#27272A", "#1F1F23", "#3F3F46", 16f, 2)
+}
+waRow.addView(whatsappIconView)
+waRow.addView(waTextCol)
+waRow.addView(whatsappStatusBadge)
+rulesCard.addView(waRow)
+rootLayout.addView(rulesCard)
+// Bouton principal
+actionButton = Button(this).apply {
+text = "⚡ ACTIVER ISOLATION & JOUER"
+textSize = 15f
+setTextColor(Color.WHITE)
+typeface = Typeface.DEFAULT_BOLD
+letterSpacing = 0.06f
+setPadding(32, 42, 32, 42)
+elevation = 16f
+background = createGradientCard("#EF4444", "#B91C1C", "#FCA5A5", 30f, 3)
+setOnClickListener { toggleGameFocusMode() }
+}
+rootLayout.addView(actionButton)
+val permButton = TextView(this).apply {
+text = "⚙ Autoriser le contrôle d'arrière-plan Android"
+textSize = 12f
+setTextColor(Color.parseColor("#71717A"))
+gravity = Gravity.CENTER
+setPadding(0, 36, 0, 12)
+setOnClickListener {
+if (!hasUsageStatsPermission()) {
+startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+} else {
+Toast.makeText(this@MainActivity, "Système déjà configuré !", Toast.LENGTH_SHORT).show()
+}
+}
+}
+rootLayout.addView(permButton)
+scrollView.addView(rootLayout)
+setContentView(scrollView)
+startRamMonitor()
+}
+private fun createGradientCard(topColor: String, bottomColor: String, strokeColor: String, radius: Float, strokeWidth: Int): GradientDrawable {
+return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))).apply {
+cornerRadius = radius
+if (strokeWidth > 0) setStroke(strokeWidth, Color.parseColor(strokeColor))
+}
+}
+private fun startPulseAnimation(view: View) {
+val pulse = AlphaAnimation(1.0f, 0.35f).apply {
+duration = 1200
+repeatMode = Animation.REVERSE
+repeatCount = Animation.INFINITE
+}
+view.startAnimation(pulse)
+}
+private fun startRamMonitor() {
+val runnable = object : Runnable {
+override fun run() {
+val actManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+val memInfo = ActivityManager.MemoryInfo()
+actManager.getMemoryInfo(memInfo)
+val availMB = memInfo.availMem / (1024 * 1024)
+val totalMB = memInfo.totalMem / (1024 * 1024)
+ramValueText.text = "$availMB Mo / $totalMB Mo"
+val ratio = (availMB.toFloat() / totalMB.toFloat()).coerceIn(0.1f, 1.0f)
+val params = ramProgressBar.layoutParams
+params.width = (700 * ratio).toInt()
+ramProgressBar.layoutParams = params
+handler.postDelayed(this, 2000)
+}
+}
+handler.post(runnable)
+}
+private fun getAppIconOrDefault(pkg: String): Drawable {
+return try { packageManager.getApplicationIcon(pkg) } catch (e: Exception) { packageManager.defaultActivityIcon }
+}
+private fun loadInstalledGamesWithIcons() {
+val pm = packageManager
+val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+val appList = mutableListOf<AppItem>()
+for (appInfo in packages) {
+if (pm.getLaunchIntentForPackage(appInfo.packageName) != null && appInfo.packageName != packageName) {
+appList.add(AppItem(pm.getApplicationLabel(appInfo).toString(), appInfo.packageName, pm.getApplicationIcon(appInfo)))
+}
+}
+appList.sortBy { it.name }
+val bsIndex = appList.indexOfFirst { it.packageName.contains("newspike") || it.name.contains("Blood Strike", true) }
+if (bsIndex > 0) {
+val bs = appList.removeAt(bsIndex)
+appList.add(0, bs)
+}
+installedApps = appList
+appSpinner.adapter = object : BaseAdapter() {
+override fun getCount(): Int = installedApps.size
+override fun getItem(position: Int): Any = installedApps[position]
+override fun getItemId(position: Int): Long = position.toLong()
+override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+val item = installedApps[position]
+val row = LinearLayout(this@MainActivity).apply {
+orientation = LinearLayout.HORIZONTAL
+gravity = Gravity.CENTER_VERTICAL
+setPadding(16, 14, 16, 14)
+setBackgroundColor(Color.parseColor("#18181F"))
+}
+val iconView = ImageView(this@MainActivity).apply {
+layoutParams = LinearLayout.LayoutParams(72, 72).apply { rightMargin = 24 }
+setImageDrawable(item.icon)
+}
+val nameView = TextView(this@MainActivity).apply {
+text = item.name
+textSize = 15f
+typeface = Typeface.DEFAULT_BOLD
+setTextColor(Color.WHITE)
+}
+row.addView(iconView)
+row.addView(nameView)
+return row
+}
+}
+}
+private fun toggleGameFocusMode() {
+if (!isFocusModeActive) {
+if (installedApps.isEmpty()) return
+allowedGamePackage = installedApps[appSpinner.selectedItemPosition].packageName
+val vpnIntent = VpnService.prepare(this)
+if (vpnIntent != null) startActivityForResult(vpnIntent, VPN_REQUEST_CODE)
+else onActivityResult(VPN_REQUEST_CODE, RESULT_OK, null)
+} else {
+startService(Intent(this, GameFirewallVpnService::class.java).apply { action = "STOP_VPN" })
+isFocusModeActive = false
+updateUI()
+}
+}
+override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+super.onActivityResult(requestCode, resultCode, data)
+if (requestCode == VPN_REQUEST_CODE && resultCode == RESULT_OK) {
+startService(Intent(this, GameFirewallVpnService::class.java).apply {
+action = "START_VPN"
+putExtra("ALLOWED_PACKAGE", allowedGamePackage)
+})
+isFocusModeActive = true
+updateUI()
+packageManager.getLaunchIntentForPackage(allowedGamePackage)?.let {
+it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+startActivity(it)
+}
+}
+}
+private fun updateUI() {
+if (isFocusModeActive) {
+statusBadge.text = "● ACTIF"
+statusBadge.setTextColor(Color.parseColor("#10B981"))
+statusBadge.background = createGradientCard("#064E3B", "#022C22", "#10B981", 50f, 3)
+radarRing.background = GradientDrawable().apply {
+shape = GradientDrawable.OVAL
+setColor(Color.parseColor("#2210B981"))
+setStroke(8, Color.parseColor("#10B981"))
+}
+radarCenterTitle.text = "ISOLÉ"
+radarCenterTitle.setTextColor(Color.parseColor("#10B981"))
+radarCenterSub.text = "100% BANDE PASSANTE JEU"
+whatsappStatusBadge.text = "COUPÉ"
+whatsappStatusBadge.setTextColor(Color.parseColor("#EF4444"))
+whatsappStatusBadge.background = createGradientCard("#450A0A", "#2A0505", "#EF4444", 16f, 2)
+actionButton.text = "⏹ DÉSACTIVER LE MODE FOCUS"
+actionButton.background = createGradientCard("#10B981", "#047857", "#6EE7B7", 30f, 3)
+} else {
+statusBadge.text = "● STANDBY"
+statusBadge.setTextColor(Color.parseColor("#A1A1AA"))
+statusBadge.background = createGradientCard("#141419", "#141419", "#27272A", 50f, 3)
+radarRing.background = GradientDrawable().apply {
+shape = GradientDrawable.OVAL
+setColor(Color.parseColor("#18EF4444"))
+setStroke(6, Color.parseColor("#EF4444"))
+}
+radarCenterTitle.text = "PRÊT"
+radarCenterTitle.setTextColor(Color.WHITE)
+radarCenterSub.text = "AUCUNE RESTRICTION"
+whatsappStatusBadge.text = "LIBRE"
+whatsappStatusBadge.setTextColor(Color.parseColor("#F59E0B"))
+whatsappStatusBadge.background = createGradientCard("#27272A", "#1F1F23", "#3F3F46", 16f, 2)
+actionButton.text = "⚡ ACTIVER ISOLATION & JOUER"
+actionButton.background = createGradientCard("#EF4444", "#B91C1C", "#FCA5A5", 30f, 3)
+}
+}
+private fun hasUsageStatsPermission(): Boolean {
+val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
+}
+}
+class GameFirewallVpnService : VpnService() {
+private var vpnInterface: ParcelFileDescriptor? = null
+override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+if (intent?.action == "STOP_VPN") {
+stopVpn()
+return START_NOT_STICKY
+}
+startFirewall(intent?.getStringExtra("ALLOWED_PACKAGE") ?: MainActivity.allowedGamePackage)
+return START_STICKY
+}
+private fun startFirewall(allowedGamePackage: String) {
+try {
+vpnInterface?.close()
+val builder = Builder()
+.setSession("GameGuard Focus Firewall")
+.addAddress("10.0.0.2", 32)
+.addRoute("0.0.0.0", 0)
+try {
+builder.addDisallowedApplication(allowedGamePackage)
+builder.addDisallowedApplication("com.android.systemui")
+} catch (e: Exception) { e.printStackTrace() }
+vpnInterface = builder.establish()
+} catch (e: Exception) { e.printStackTrace() }
+}
+private fun stopVpn() {
+try {
+vpnInterface?.close()
+vpnInterface = null
+stopSelf()
+} catch (e: Exception) { e.printStackTrace() }
+}
+override fun onDestroy() {
+stopVpn()
+super.onDestroy()
+}
+}
+EOF
+- name: 4. Installer Java 17
+uses: actions/setup-java@v4
+with:
+java-version: '17'
+distribution: 'temurin'
+- name: 5. Installer Gradle
+uses: gradle/actions/setup-gradle@v3
+with:
+gradle-version: '8.5'
+- name: 6. Compiler l'APK Android
+run: gradle assembleDebug
+- name: 7. Publier l'APK téléchargeable
+uses: actions/upload-artifact@v4
+with:
+name: GameGuard-Pro-APK
+path: app/build/outputs/apk/debug/app-debug.apk
